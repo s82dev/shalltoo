@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vorlese-Studio // Bücher & Cover Build</title>
+  <title>Vorlese-Studio // Bücher, Cover & Kamera-OCR</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #070b12;
@@ -313,9 +314,25 @@
       accent-color: var(--neon-cyan);
     }
 
+    .text-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .scan-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
     textarea.book-text {
       width: 100%;
-      min-height: 240px;
+      min-height: 230px;
       resize: vertical;
       line-height: 1.65;
       font-size: 1rem;
@@ -360,6 +377,11 @@
       font-weight: 600;
       font-size: 0.86rem;
       cursor: pointer;
+    }
+
+    .file-btn.disabled {
+      opacity: 0.45;
+      pointer-events: none;
     }
 
     .file-btn input[type="file"] {
@@ -434,8 +456,8 @@
     <div class="brand">
       <div class="brand-badge">TTS</div>
       <div>
-        <h1>Bücher-Vorleser mit Cover</h1>
-        <span>Eigene Bücher • Kamera-Cover • Export & Import • Live Vorlesen</span>
+        <h1>Bücher-Vorleser mit Cover & Scan</h1>
+        <span>Eigene Bücher • Kamera-Cover • Seiten-Scan (OCR) • Export & Import</span>
       </div>
     </div>
 
@@ -466,7 +488,7 @@
       <div id="booksGrid" class="books-grid"></div>
     </section>
 
-    <!-- Rechte Spalte: Vorlese-Player & Editor -->
+    <!-- Rechte Spalte: Vorlese-Player, Seiten-Scanner & Editor -->
     <section class="panel">
       <div class="reader-header">
         <div id="activeCoverBox" class="active-cover-box"></div>
@@ -500,22 +522,45 @@
         </div>
       </div>
 
-      <label for="bookTextArea" style="display:block; margin-bottom:8px; font-weight:600; color:var(--neon-cyan);">
-        Buchtext zum Vorlesen (wird automatisch gespeichert)
-      </label>
-      <textarea id="bookTextArea" class="book-text" placeholder="Erstelle links ein neues Buch oder importiere eine JSON-Datei, um Text vorlesen zu lassen..."></textarea>
+      <div class="text-toolbar">
+        <label for="bookTextArea" style="font-weight:600; color:var(--neon-cyan);">
+          Buchtext zum Vorlesen (wird automatisch gespeichert)
+        </label>
+        <div class="scan-actions">
+          <select id="ocrLangSelect" title="OCR-Sprache">
+            <option value="deu" selected>OCR: Deutsch (deu)</option>
+            <option value="eng">OCR: Englisch (eng)</option>
+            <option value="fra">OCR: Französisch (fra)</option>
+            <option value="spa">OCR: Spanisch (spa)</option>
+          </select>
+          <select id="ocrInsertMode" title="Wie gescannter Text eingefügt wird">
+            <option value="append" selected>Text anhängen</option>
+            <option value="replace">Text ersetzen</option>
+          </select>
+          <label id="scanCameraLabel" class="file-btn disabled" title="Buchseite mit Kamera scannen">
+            📸 Seite scannen
+            <input id="scanPageCameraInput" type="file" accept="image/*" capture="environment" />
+          </label>
+          <label id="scanFileLabel" class="file-btn disabled" title="Seitenbild als Datei scannen">
+            📄 Bild scannen
+            <input id="scanPageFileInput" type="file" accept="image/*" />
+          </label>
+        </div>
+      </div>
+
+      <textarea id="bookTextArea" class="book-text" placeholder="Erstelle links ein neues Buch, scanne eine Seite mit der Kamera oder füge Text ein..."></textarea>
 
       <div class="form-grid">
         <input id="editTitleInput" type="text" placeholder="Buchtitel" />
         <input id="editAuthorInput" type="text" placeholder="Autor / Kategorie" />
         <input id="editCoverUrlInput" type="url" placeholder="Cover-Bild URL (https://...)" />
         <div class="cover-upload-row">
-          <label class="file-btn" title="Foto mit Kamera aufnehmen">
-            📷 Kamera
+          <label id="coverCameraLabel" class="file-btn disabled" title="Cover-Foto mit Kamera aufnehmen">
+            📷 Cover-Kamera
             <input id="cameraCoverInput" type="file" accept="image/*" capture="environment" />
           </label>
-          <label class="file-btn" title="Bilddatei vom Gerät wählen">
-            🖼 Bild-Datei
+          <label id="coverFileLabel" class="file-btn disabled" title="Cover-Bilddatei wählen">
+            🖼 Cover-Datei
             <input id="editCoverFileInput" type="file" accept="image/*" />
           </label>
         </div>
@@ -547,17 +592,20 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "neon_book_reader_library_v2_empty";
+    const STORAGE_KEY = "neon_book_reader_library_v3_ocr";
 
     let state = {
       books: [],
       selectedId: null,
       rate: 1.0,
       pitch: 1.0,
-      voiceName: ""
+      voiceName: "",
+      ocrLang: "deu",
+      ocrInsertMode: "append"
     };
 
     let modalMode = "view"; // "view" | "import"
+    let isScanning = false;
 
     const el = {
       booksGrid: document.getElementById("booksGrid"),
@@ -571,6 +619,14 @@
       editCoverUrlInput: document.getElementById("editCoverUrlInput"),
       cameraCoverInput: document.getElementById("cameraCoverInput"),
       editCoverFileInput: document.getElementById("editCoverFileInput"),
+      coverCameraLabel: document.getElementById("coverCameraLabel"),
+      coverFileLabel: document.getElementById("coverFileLabel"),
+      ocrLangSelect: document.getElementById("ocrLangSelect"),
+      ocrInsertMode: document.getElementById("ocrInsertMode"),
+      scanPageCameraInput: document.getElementById("scanPageCameraInput"),
+      scanPageFileInput: document.getElementById("scanPageFileInput"),
+      scanCameraLabel: document.getElementById("scanCameraLabel"),
+      scanFileLabel: document.getElementById("scanFileLabel"),
       saveBookMetaBtn: document.getElementById("saveBookMetaBtn"),
       copyCurrentTextBtn: document.getElementById("copyCurrentTextBtn"),
       newBookBtn: document.getElementById("newBookBtn"),
@@ -706,7 +762,7 @@
 
     function renderReader() {
       const book = getSelectedBook();
-      const hasBook = Boolean(book);
+      const hasBook = Boolean(book) && !isScanning;
 
       el.deleteBookBtn.disabled = !hasBook;
       el.playBtn.disabled = !hasBook;
@@ -718,6 +774,13 @@
       el.editCoverUrlInput.disabled = !hasBook;
       el.cameraCoverInput.disabled = !hasBook;
       el.editCoverFileInput.disabled = !hasBook;
+      el.scanPageCameraInput.disabled = !hasBook;
+      el.scanPageFileInput.disabled = !hasBook;
+
+      el.coverCameraLabel.classList.toggle("disabled", !hasBook);
+      el.coverFileLabel.classList.toggle("disabled", !hasBook);
+      el.scanCameraLabel.classList.toggle("disabled", !hasBook);
+      el.scanFileLabel.classList.toggle("disabled", !hasBook);
 
       if (!book) {
         el.activeBookTitle.textContent = "Kein Buch ausgewählt";
@@ -787,7 +850,7 @@
     }
 
     function setPlaybackButtons(playing, paused) {
-      const hasBook = Boolean(getSelectedBook());
+      const hasBook = Boolean(getSelectedBook()) && !isScanning;
       el.playBtn.disabled = !hasBook || playing;
       el.pauseBtn.disabled = !playing || paused;
       el.resumeBtn.disabled = !playing || !paused;
@@ -822,340 +885,3 @@
 
       const voices = window.speechSynthesis.getVoices();
       const chosen = voices.find(v => v.name === el.voiceSelect.value);
-      if (chosen) {
-        utter.voice = chosen;
-        utter.lang = chosen.lang;
-      } else {
-        utter.lang = "de-DE";
-      }
-
-      utter.onstart = () => {
-        setPlaybackButtons(true, false);
-        setStatus(`Lese vor: "${el.activeBookTitle.textContent}"`);
-      };
-
-      utter.onboundary = (event) => {
-        if (typeof event.charIndex === "number") {
-          updateProgress(event.charIndex, text.length);
-        }
-      };
-
-      utter.onpause = () => {
-        setPlaybackButtons(true, true);
-        setStatus("Vorlesen pausiert.");
-      };
-
-      utter.onresume = () => {
-        setPlaybackButtons(true, false);
-        setStatus("Vorlesen fortgesetzt.");
-      };
-
-      utter.onend = () => {
-        setPlaybackButtons(false, false);
-        updateProgress(text.length, text.length);
-        setStatus("Vorlesen abgeschlossen.");
-      };
-
-      utter.onerror = (e) => {
-        setPlaybackButtons(false, false);
-        setStatus("Vorlese-Fehler: " + (e.error || "unbekannt"));
-      };
-
-      window.speechSynthesis.speak(utter);
-    }
-
-    function openViewModal(title, content) {
-      modalMode = "view";
-      el.modalTitle.textContent = title;
-      el.modalActionBtn.textContent = "📋 Alles kopieren";
-      el.modalBody.innerHTML = `<pre id="modalPre"></pre>`;
-      document.getElementById("modalPre").textContent = content;
-      el.modalBackdrop.classList.add("open");
-    }
-
-    function openImportModal() {
-      modalMode = "import";
-      el.modalTitle.textContent = "Bücher-JSON einfügen & importieren";
-      el.modalActionBtn.textContent = "📥 Jetzt importieren";
-      el.modalBody.innerHTML = `
-        <div style="font-size:0.86rem; color:var(--muted);">
-          Füge hier exportierte JSON-Daten ein (Array von Büchern oder ein Objekt mit <code>books</code>).
-        </div>
-        <textarea id="importJsonTextarea" class="import-box" placeholder='[{"title":"Mein Buch","author":"Autor","cover":"","text":"Text..."}]'></textarea>
-      `;
-      el.modalBackdrop.classList.add("open");
-    }
-
-    function normalizeImportedBooks(parsed) {
-      const rawList = Array.isArray(parsed)
-        ? parsed
-        : (parsed && Array.isArray(parsed.books) ? parsed.books : null);
-
-      if (!rawList) {
-        throw new Error("Ungültiges JSON-Format: Es wird ein Bücher-Array erwartet.");
-      }
-
-      return rawList
-        .filter(item => item && typeof item === "object")
-        .map((item, idx) => ({
-          id: String(item.id || `imp-${Date.now()}-${idx}`),
-          title: String(item.title || `Importiertes Buch ${idx + 1}`),
-          author: String(item.author || ""),
-          cover: typeof item.cover === "string" ? item.cover : "",
-          text: typeof item.text === "string" ? item.text : ""
-        }));
-    }
-
-    function applyImportedBooks(rawJsonText, mode = "merge") {
-      const parsed = JSON.parse(rawJsonText);
-      const imported = normalizeImportedBooks(parsed);
-      if (!imported.length) {
-        throw new Error("Keine gültigen Bücher im JSON gefunden.");
-      }
-
-      stopSpeaking();
-      if (mode === "replace") {
-        state.books = imported;
-      } else {
-        const existingIds = new Set(state.books.map(b => b.id));
-        for (const b of imported) {
-          if (existingIds.has(b.id)) {
-            b.id = `${b.id}-${Math.random().toString(36).slice(2, 6)}`;
-          }
-          state.books.push(b);
-        }
-      }
-
-      state.selectedId = imported[0].id;
-      saveState();
-      renderAll();
-      setStatus(`${imported.length} Buch/Bücher importiert.`);
-    }
-
-    function exportBooksToFile() {
-      const payload = JSON.stringify(state.books, null, 2);
-      const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const dateStr = new Date().toISOString().slice(0, 10);
-      a.href = url;
-      a.download = `buecher-export-${dateStr}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setStatus(`Exportiert (${state.books.length} Buch/Bücher als JSON-Datei).`);
-    }
-
-    function handleImageFileToCover(file, sourceLabel) {
-      if (!file) return;
-      const book = getSelectedBook();
-      if (!book) {
-        setStatus("Bitte zuerst ein Buch auswählen oder anlegen.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        book.cover = String(reader.result || "");
-        saveState();
-        renderAll();
-        setStatus(`Cover-Bild (${sourceLabel}) für "${book.title}" übernommen.`);
-      };
-      reader.readAsDataURL(file);
-    }
-
-    async function copyTextToClipboard(text, label) {
-      try {
-        await navigator.clipboard.writeText(text);
-        setStatus(`${label} in die Zwischenablage kopiert.`);
-      } catch (_) {
-        const temp = document.createElement("textarea");
-        temp.value = text;
-        document.body.appendChild(temp);
-        temp.select();
-        document.execCommand("copy");
-        temp.remove();
-        setStatus(`${label} kopiert.`);
-      }
-    }
-
-    // Events
-    el.bookTextArea.addEventListener("input", () => {
-      const book = getSelectedBook();
-      if (!book) return;
-      book.text = el.bookTextArea.value;
-      updateProgress(0, book.text.length);
-      saveState();
-    });
-
-    el.newBookBtn.addEventListener("click", () => {
-      stopSpeaking();
-      const id = "book-" + Date.now();
-      const newBook = {
-        id,
-        title: "Neues Buch " + (state.books.length + 1),
-        author: "",
-        cover: "",
-        text: ""
-      };
-      state.books.unshift(newBook);
-      state.selectedId = id;
-      saveState();
-      renderAll();
-      setStatus(`Neues Buch "${newBook.title}" erstellt.`);
-    });
-
-    el.deleteBookBtn.addEventListener("click", () => {
-      const book = getSelectedBook();
-      if (!book) return;
-      stopSpeaking();
-      state.books = state.books.filter(b => b.id !== book.id);
-      state.selectedId = state.books[0] ? state.books[0].id : null;
-      saveState();
-      renderAll();
-      setStatus(`Buch "${book.title}" gelöscht.`);
-    });
-
-    el.cameraCoverInput.addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0];
-      handleImageFileToCover(file, "Kamera");
-      e.target.value = "";
-    });
-
-    el.editCoverFileInput.addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0];
-      handleImageFileToCover(file, "Datei");
-      e.target.value = "";
-    });
-
-    el.saveBookMetaBtn.addEventListener("click", () => {
-      const book = getSelectedBook();
-      if (!book) return;
-      book.title = el.editTitleInput.value.trim() || "Unbenanntes Buch";
-      book.author = el.editAuthorInput.value.trim();
-      const urlVal = el.editCoverUrlInput.value.trim();
-      if (urlVal) {
-        book.cover = urlVal;
-      }
-      book.text = el.bookTextArea.value;
-      saveState();
-      renderAll();
-      setStatus(`Buchdaten für "${book.title}" gespeichert.`);
-    });
-
-    el.copyCurrentTextBtn.addEventListener("click", () => {
-      copyTextToClipboard(el.bookTextArea.value, "Buchtext");
-    });
-
-    el.exportJsonFileBtn.addEventListener("click", exportBooksToFile);
-
-    el.importJsonFileInput.addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          applyImportedBooks(String(reader.result || ""), "merge");
-        } catch (err) {
-          setStatus("Import-Fehler: " + err.message);
-        }
-      };
-      reader.readAsText(file);
-      e.target.value = "";
-    });
-
-    el.pasteImportBtn.addEventListener("click", openImportModal);
-
-    el.playBtn.addEventListener("click", startSpeaking);
-    el.pauseBtn.addEventListener("click", () => {
-      if ("speechSynthesis" in window) window.speechSynthesis.pause();
-    });
-    el.resumeBtn.addEventListener("click", () => {
-      if ("speechSynthesis" in window) window.speechSynthesis.resume();
-    });
-    el.stopBtn.addEventListener("click", stopSpeaking);
-
-    el.voiceSelect.addEventListener("change", () => {
-      state.voiceName = el.voiceSelect.value;
-      saveState();
-    });
-
-    el.rateRange.addEventListener("input", () => {
-      state.rate = parseFloat(el.rateRange.value);
-      el.rateVal.textContent = state.rate.toFixed(2) + "x";
-      saveState();
-    });
-
-    el.pitchRange.addEventListener("input", () => {
-      state.pitch = parseFloat(el.pitchRange.value);
-      el.pitchVal.textContent = state.pitch.toFixed(2);
-      saveState();
-    });
-
-    el.copySourceBtn.addEventListener("click", () => {
-      const fullHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
-      openViewModal("Kompletter index.html Quellcode (Copy-Paste)", fullHtml);
-    });
-
-    el.copyBooksJsonBtn.addEventListener("click", () => {
-      const jsonStr = JSON.stringify(state.books, null, 2);
-      openViewModal("Alle Bücher & Cover als JSON (Copy-Paste)", jsonStr);
-    });
-
-    el.apkGuideBtn.addEventListener("click", () => {
-      const guide = [
-        "HINWEIS ZU VERLORENEM APK-BUILD (NEUER NAME & ICON):",
-        "1. Eine verlorene .apk-Datei lässt sich aus dem Chat nicht direkt wiederherstellen.",
-        "2. Wenn du die Web-App als Android-APK mit eigenem Namen und Icon neu bauen willst:",
-        "   - Lege den 'index.html' Ordner an (z. B. mit manifest.json und deinem eigenen Icon-PNG).",
-        "   - Nutze z. B. Capacitor (npm install @capacitor/core @capacitor/cli @capacitor/android)",
-        "     oder PWA Builder / Android Studio.",
-        "   - Setze in capacitor.config / AndroidManifest.xml deinen neuen App-Namen,",
-        "     die neue Application ID sowie dein Icon unter res/mipmap-* und baue das APK neu."
-      ].join("\n");
-      openViewModal("APK mit neuem Namen & Icon neu erstellen", guide);
-    });
-
-    el.modalActionBtn.addEventListener("click", () => {
-      if (modalMode === "import") {
-        const box = document.getElementById("importJsonTextarea");
-        try {
-          applyImportedBooks(box ? box.value : "", "merge");
-          el.modalBackdrop.classList.remove("open");
-        } catch (err) {
-          setStatus("Import-Fehler: " + err.message);
-        }
-      } else {
-        const pre = document.getElementById("modalPre");
-        copyTextToClipboard(pre ? pre.textContent || "" : "", "Modal-Inhalt");
-      }
-    });
-
-    el.closeModalBtn.addEventListener("click", () => {
-      el.modalBackdrop.classList.remove("open");
-    });
-
-    el.modalBackdrop.addEventListener("click", (e) => {
-      if (e.target === el.modalBackdrop) {
-        el.modalBackdrop.classList.remove("open");
-      }
-    });
-
-    function renderAll() {
-      renderBooksGrid();
-      renderReader();
-      el.rateRange.value = String(state.rate);
-      el.pitchRange.value = String(state.pitch);
-      el.rateVal.textContent = state.rate.toFixed(2) + "x";
-      el.pitchVal.textContent = state.pitch.toFixed(2);
-    }
-
-    loadState();
-    renderAll();
-    populateVoices();
-    if ("speechSynthesis" in window && typeof window.speechSynthesis.onvoiceschanged !== "undefined") {
-      window.speechSynthesis.onvoiceschanged = populateVoices;
-    }
-  </script>
-</body>
-</html>
