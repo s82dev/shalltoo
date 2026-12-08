@@ -1,0 +1,14 @@
+{
+  "name": "Shalltoo",
+  "short_name": "Shalltoo",
+  "description": "Gedruckte Bücher erfassen und vorlesen lassen",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0E1113",
+  "theme_color": "#0E1113",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

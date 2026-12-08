@@ -1,887 +1,1027 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vorlese-Studio // Bücher, Cover & Kamera-OCR</title>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <style>
-    :root {
-      --bg: #070b12;
-      --panel: #0e1522;
-      --panel-2: #131d2f;
-      --border: rgba(0, 245, 212, 0.22);
-      --neon-cyan: #00f5d4;
-      --neon-green: #39ff14;
-      --neon-purple: #9b5de5;
-      --text: #eef6ff;
-      --muted: #8fa3bd;
-      --danger: #ff4d6d;
-      --radius: 14px;
-    }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Shalltoo</title>
+<meta name="theme-color" content="#0E1113">
+<meta name="description" content="Gedruckte Bücher fotografieren, per Texterkennung erfassen und vorlesen lassen.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#0E1113; --surface:#14181B; --surface2:#1E2429; --line:#3A434B; --edge:#222a30;
+  --text:#E6E8EA; --muted:#C0C7CD; --primary:#4DD0E1; --onprimary:#00363D;
+  --danger:#FF8A80; --sel:#004F58; --selText:#97F0FF;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh}
+h1,h2,h3,h4{margin:0 0 .4em;font-weight:600}
+h1{font-size:19px}
+h2{font-size:20px}
+a{color:var(--primary)}
+p{margin:.4em 0}
 
-    * {
-      box-sizing: border-box;
-    }
+/* Kopfzeile */
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;
+  padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 10px;background:var(--surface);border-bottom:1px solid var(--edge)}
+header h1{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#actions{display:flex;gap:4px}
 
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background:
-        radial-gradient(circle at 12% 10%, rgba(0, 245, 212, 0.11), transparent 35%),
-        radial-gradient(circle at 88% 15%, rgba(57, 255, 20, 0.08), transparent 35%),
-        var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-    }
+/* Buttons */
+.btn,button,.ghost{font:inherit;border-radius:10px;padding:10px 14px;cursor:pointer;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--text);
+  background:var(--surface2);border:1px solid var(--line);min-height:42px}
+button:disabled,.btn[aria-disabled=true]{opacity:.4;cursor:default}
+.ghost{background:transparent;border-color:transparent;padding:8px 10px;min-height:38px}
+.btn.ghost{border-color:var(--line);background:var(--surface2)}
+.primary{background:var(--primary);color:var(--onprimary);border-color:var(--primary);font-weight:600}
+.danger{color:var(--danger)}
+.back{font-size:20px;padding:4px 10px;min-height:38px;text-decoration:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grow{flex:1}
+.empty{color:var(--muted);text-align:center;padding:32px 16px}
 
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(12px);
-      background: rgba(7, 11, 18, 0.88);
-      border-bottom: 1px solid var(--border);
-      padding: 14px 20px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
+/* Bibliothek */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:12px}
+.tile{display:block;color:inherit;text-decoration:none;background:var(--surface);border-radius:12px;
+  overflow:hidden;border:1px solid var(--edge)}
+.tile:active{transform:scale(.98)}
+.tile .tile-text{padding:10px;display:flex;flex-direction:column;gap:2px}
+.tile strong{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile span{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile small{color:var(--muted);font-size:12px;margin-top:4px}
+.cover{display:block;width:100%;aspect-ratio:.7;object-fit:cover}
+.cover.placeholder{display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(160deg,hsl(var(--h) 45% 28%),hsl(var(--h) 35% 14%));
+  font-size:56px;font-weight:700;color:hsl(var(--h) 80% 85%)}
+.fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:58px;height:58px;
+  border-radius:50%;padding:0;font-size:30px;line-height:1;box-shadow:0 6px 18px rgba(0,0,0,.45);
+  background:var(--primary);color:var(--onprimary);border-color:var(--primary)}
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+/* Buchansicht */
+.bookinfo{display:grid;grid-template-columns:130px 1fr;gap:16px;padding:16px}
+.cover-box{border-radius:10px;overflow:hidden;border:1px solid var(--edge)}
+.info .author{color:var(--muted)}
+.info .desc{color:var(--muted);font-size:15px}
+.info .meta{color:var(--muted);font-size:14px}
+.info .row{margin-top:12px}
+@media (max-width:480px){.bookinfo{grid-template-columns:110px 1fr}}
+.pages{list-style:none;margin:0;padding:0 12px 110px}
+.page{display:flex;align-items:stretch;background:var(--surface);border:1px solid var(--edge);
+  border-radius:12px;margin-bottom:8px}
+.page-text{flex:1;min-width:0;text-align:left;background:none;border:0;color:inherit;padding:12px;
+  display:flex;flex-direction:column;gap:4px;font:inherit;border-radius:12px 0 0 12px}
+.page-text b{color:var(--primary)}
+.page-text span{color:var(--muted);font-size:14px;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tools{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:4px}
+.tools button{padding:4px 10px;min-height:34px}
 
-    .brand-badge {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      color: #041014;
-      background: linear-gradient(135deg, var(--neon-cyan), var(--neon-green));
-      box-shadow: 0 0 18px rgba(0, 245, 212, 0.35);
-    }
+/* Erfassen */
+.capture{padding:12px 14px 40px}
+.stage{position:relative;width:100%;height:58vh;background:#000;border-radius:12px;overflow:hidden}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.split{position:absolute;top:0;bottom:0;left:50%;width:48px;margin-left:-24px;touch-action:none;
+  cursor:ew-resize;display:none}
+.split.on{display:block}
+.split::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;background:#FFEB3B}
+.split::after{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;
+  border-radius:50%;background:#FFEB3B;box-shadow:0 0 0 3px rgba(0,0,0,.35)}
+.camera-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  text-align:center;padding:20px;color:var(--muted);background:rgba(0,0,0,.6)}
+.modes{display:flex;gap:8px;margin:12px 0}
+.chip{border-radius:999px;padding:8px 14px;min-height:38px;font-size:15px}
+.chip.on{background:var(--primary);color:var(--onprimary);border-color:var(--primary);font-weight:600}
+.capture .row{margin-top:8px}
+.big{min-height:52px;padding:12px 20px;font-size:17px}
+.status{color:var(--muted);font-size:14px;min-height:1.4em}
+.hint{color:var(--muted);font-size:13px}
+.last{margin-top:12px;background:var(--surface);border-radius:12px;padding:12px;border:1px solid var(--edge)}
+.last p{white-space:pre-wrap;font-size:15px;max-height:40vh;overflow:auto}
 
-    .brand h1 {
-      margin: 0;
-      font-size: 1.05rem;
-      letter-spacing: 0.4px;
-    }
+/* Vorlesen */
+.reader{padding:0 0 120px}
+.reader-top{padding:10px 14px 0}
+.pos{color:var(--muted);font-size:14px}
+.tts{margin-top:8px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:8px 12px}
+.tts summary{cursor:pointer;color:var(--primary);padding:4px 0}
+.tts-body{display:grid;gap:12px;padding:8px 0 4px}
+.voice-row{display:flex;gap:8px}
+.vstatus{color:var(--muted);font-size:13px;margin:0}
+.text{padding:14px 16px;font-size:19px;line-height:1.6;hyphens:auto}
+.s{border-radius:6px;padding:2px 2px;cursor:pointer;transition:background .2s}
+.s.active{background:var(--sel);color:var(--selText)}
+.transport{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:space-evenly;align-items:center;
+  padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--edge)}
+.transport button{flex:1;max-width:160px}
 
-    .brand span {
-      display: block;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
+/* Formulare und Dialoge */
+dialog{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:0;
+  width:min(94vw,500px);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dlg-body{padding:18px;display:grid;gap:12px}
+.field{display:grid;gap:5px;color:var(--muted);font-size:14px}
+.field input,.field textarea,select{font:inherit;color:var(--text);background:var(--surface2);
+  border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+select{padding:10px;min-height:42px}
+.field textarea{resize:vertical}
+.field input[type=range]{padding:0;border:0;background:none;accent-color:var(--primary)}
+.check{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:15px}
+.check input{width:20px;height:20px;accent-color:var(--primary)}
+.cover-row{display:flex;align-items:center;gap:12px}
+.cover-thumb{width:72px;height:100px;border-radius:8px;overflow:hidden;background:var(--surface2);
+  border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
+.cover-thumb img{width:100%;height:100%;object-fit:cover}
+.dlg-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
+details summary{cursor:pointer;color:var(--primary)}
+.raw{white-space:pre-wrap;font-size:13px;color:var(--muted);max-height:30vh;overflow:auto;background:var(--surface2);padding:10px;border-radius:8px}
 
-    .header-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    button,
-    select,
-    input[type="text"],
-    input[type="url"],
-    textarea {
-      font-family: inherit;
-      color: var(--text);
-      background: var(--panel-2);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 10px;
-      padding: 9px 12px;
-      font-size: 0.9rem;
-      transition: 0.16s ease;
-    }
-
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    button:hover:not(:disabled) {
-      border-color: var(--neon-cyan);
-      transform: translateY(-1px);
-    }
-
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .btn-primary {
-      background: linear-gradient(135deg, rgba(0, 245, 212, 0.2), rgba(57, 255, 20, 0.16));
-      border-color: var(--neon-cyan);
-      color: var(--neon-cyan);
-      box-shadow: 0 0 14px rgba(0, 245, 212, 0.18);
-    }
-
-    .btn-green {
-      background: rgba(57, 255, 20, 0.14);
-      border-color: rgba(57, 255, 20, 0.55);
-      color: var(--neon-green);
-    }
-
-    .btn-danger {
-      background: rgba(255, 77, 109, 0.14);
-      border-color: rgba(255, 77, 109, 0.45);
-      color: #ff8fa3;
-    }
-
-    .container {
-      max-width: 1280px;
-      margin: 0 auto;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: 365px 1fr;
-      gap: 20px;
-    }
-
-    @media (max-width: 960px) {
-      .container {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .panel {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-    }
-
-    .panel-title {
-      margin: 0 0 14px;
-      font-size: 0.98rem;
-      color: var(--neon-cyan);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .io-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    .books-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-      max-height: 520px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-
-    .empty-books {
-      grid-column: 1 / -1;
-      text-align: center;
-      padding: 28px 14px;
-      border: 1px dashed rgba(0, 245, 212, 0.28);
-      border-radius: 12px;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-
-    .book-card {
-      background: var(--panel-2);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      overflow: hidden;
-      cursor: pointer;
-      transition: 0.18s ease;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .book-card:hover {
-      border-color: rgba(0, 245, 212, 0.5);
-    }
-
-    .book-card.active {
-      border-color: var(--neon-green);
-      box-shadow: 0 0 16px rgba(57, 255, 20, 0.22);
-    }
-
-    .book-cover {
-      width: 100%;
-      aspect-ratio: 3 / 4;
-      object-fit: cover;
-      background: #080d16;
-      display: block;
-    }
-
-    .book-cover-fallback {
-      width: 100%;
-      aspect-ratio: 3 / 4;
-      display: grid;
-      place-items: center;
-      padding: 12px;
-      text-align: center;
-      font-weight: 700;
-      font-size: 0.9rem;
-      background: linear-gradient(155deg, rgba(0, 245, 212, 0.18), rgba(155, 93, 229, 0.22));
-      color: var(--text);
-    }
-
-    .book-meta {
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .book-title {
-      font-size: 0.88rem;
-      font-weight: 700;
-      line-height: 1.25;
-      word-break: break-word;
-    }
-
-    .book-author {
-      font-size: 0.76rem;
-      color: var(--muted);
-    }
-
-    .reader-header {
-      display: grid;
-      grid-template-columns: 110px 1fr;
-      gap: 16px;
-      align-items: start;
-      margin-bottom: 16px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    @media (max-width: 600px) {
-      .reader-header {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .active-cover-box {
-      width: 110px;
-      aspect-ratio: 3 / 4;
-      border-radius: 10px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-    }
-
-    .active-cover-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .controls-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .range-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.84rem;
-      color: var(--muted);
-      background: var(--panel-2);
-      padding: 7px 10px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .range-group input[type="range"] {
-      width: 90px;
-      accent-color: var(--neon-cyan);
-    }
-
-    .text-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .scan-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-
-    textarea.book-text {
-      width: 100%;
-      min-height: 230px;
-      resize: vertical;
-      line-height: 1.65;
-      font-size: 1rem;
-      padding: 14px;
-    }
-
-    .form-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-      margin-top: 12px;
-    }
-
-    @media (max-width: 640px) {
-      .form-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .form-grid .full {
-      grid-column: 1 / -1;
-    }
-
-    .cover-upload-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-
-    .file-btn {
-      position: relative;
-      overflow: hidden;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 9px 12px;
-      border-radius: 10px;
-      background: var(--panel-2);
-      border: 1px solid rgba(0, 245, 212, 0.35);
-      color: var(--neon-cyan);
-      font-weight: 600;
-      font-size: 0.86rem;
-      cursor: pointer;
-    }
-
-    .file-btn.disabled {
-      opacity: 0.45;
-      pointer-events: none;
-    }
-
-    .file-btn input[type="file"] {
-      position: absolute;
-      inset: 0;
-      opacity: 0;
-      cursor: pointer;
-    }
-
-    .status-bar {
-      margin-top: 12px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: #070c14;
-      border: 1px solid rgba(0, 245, 212, 0.18);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-      color: var(--neon-cyan);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 5, 10, 0.82);
-      backdrop-filter: blur(6px);
-      display: none;
-      place-items: center;
-      padding: 20px;
-      z-index: 50;
-    }
-
-    .modal-backdrop.open {
-      display: grid;
-    }
-
-    .modal {
-      width: min(860px, 100%);
-      max-height: 86vh;
-      overflow: auto;
-      background: var(--panel);
-      border: 1px solid var(--neon-cyan);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
-
-    .modal pre,
-    .modal textarea.import-box {
-      width: 100%;
-      background: #060a10;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 0.82rem;
-      line-height: 1.45;
-      color: #c9f7ff;
-    }
-
-    .modal textarea.import-box {
-      min-height: 220px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      margin-top: 8px;
-    }
-  </style>
+#toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);opacity:0;transition:.25s;
+  background:var(--surface2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;
+  pointer-events:none;max-width:90vw;text-align:center;z-index:20}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <div class="brand-badge">TTS</div>
-      <div>
-        <h1>Bücher-Vorleser mit Cover & Scan</h1>
-        <span>Eigene Bücher • Kamera-Cover • Seiten-Scan (OCR) • Export & Import</span>
+<header>
+  <a id="back" class="ghost back" href="#/" hidden aria-label="zurück">←</a>
+  <h1 id="title">Shalltoo</h1>
+  <div id="actions"></div>
+</header>
+
+<main id="view"></main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ============ Hilfsfunktionen ============ */
+const $ = (sel, root = document) => root.querySelector(sel);
+const view = $('#view');
+const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fmt = v => v.toFixed(2).replace('.', ',');
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* Bereinigung und Satzteilung (entspricht TextCleaner.kt und splitSentences in ReadAloudController.kt) */
+function cleanText(raw) {
+  let t = String(raw ?? '').replace(/\r/g, '');
+  t = t.replace(/(\p{L})-\s*\n\s*(\p{Ll})/gu, '$1$2');   // Silbentrennung am Zeilenende
+  t = t.replace(/(?<!\n)\n(?!\n)/g, ' ');                // harte Zeilenumbrüche -> Leerzeichen
+  t = t.replace(/[ \t]{2,}/g, ' ');
+  t = t.replace(/\n{3,}/g, '\n\n');
+  return t.trim();
+}
+function splitSentences(text) {
+  const n = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!n) return [];
+  return n.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+}
+
+/* ============ Speicher (IndexedDB) ============ */
+let lib = { books: [] };
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('shalltoo', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function dbReq(mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const tx = db.transaction('kv', mode);
+    const req = fn(tx.objectStore('kv'));
+    tx.oncomplete = () => res(req.result);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function save() {
+  try { await dbReq('readwrite', s => s.put(lib, 'library')); }
+  catch { toast('Speichern fehlgeschlagen'); }
+}
+const book = id => lib.books.find(b => b.id === id);
+
+/* Einstellungen für das Vorlesen (localStorage ist hier erlaubt, da es eine normale Webseite ist) */
+const prefs = Object.assign({ voice: '', rate: 1, pitch: 1, auto: true },
+  (() => { try { return JSON.parse(localStorage.getItem('shalltoo-tts') || '{}'); } catch { return {}; } })());
+const savePrefs = () => localStorage.setItem('shalltoo-tts', JSON.stringify(prefs));
+
+/* ============ Routing ============ */
+function parseRoute() {
+  const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (p[0] === 'book' && p[1]) {
+    if (p[2] === 'capture') return { name: 'capture', id: p[1] };
+    if (p[2] === 'read') return { name: 'read', id: p[1], page: Math.max(1, +p[3] || 1) };
+    return { name: 'book', id: p[1] };
+  }
+  return { name: 'library' };
+}
+function go(hash) {
+  if (location.hash === hash) render();
+  else location.hash = hash;
+}
+
+let teardown = null;
+function render() {
+  teardown?.();
+  teardown = null;
+  window.scrollTo(0, 0);
+  const r = parseRoute();
+  if (r.name === 'library') renderLibrary();
+  else if (r.name === 'book') renderBook(r.id);
+  else if (r.name === 'capture') renderCapture(r.id);
+  else if (r.name === 'read') renderRead(r.id, r.page);
+}
+
+/* Kopfzeile: Titel, Zurück-Link und Aktionen (Aktionen werden über einen globalen Handler verarbeitet) */
+let headerAction = null;
+function setHeader(title, { back = null, actions = '', onAction = null } = {}) {
+  $('#title').textContent = title;
+  const b = $('#back');
+  b.hidden = !back;
+  if (back) b.href = back;
+  $('#actions').innerHTML = actions;
+  headerAction = onAction;
+}
+$('#actions').addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (el && headerAction) headerAction(el.dataset.act);
+});
+
+/* ============ Dialoge ============ */
+const dlg = $('#dlg');
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+function openDialog(html, wire) {
+  dlg.innerHTML = html;
+  wire(dlg);
+  dlg.showModal();
+}
+
+async function fileToCover(file) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, 400 / Math.max(bmp.width, bmp.height));
+  const c = drawToCanvas(bmp, Math.round(bmp.width * s), Math.round(bmp.height * s));
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+function bookDialog(b) {
+  let cover = b?.cover ?? null;
+  openDialog(`
+    <form class="dlg-body" id="bf">
+      <h2>${b ? 'Buch bearbeiten' : 'Neues Buch'}</h2>
+      <label class="field">Titel<input name="title" required value="${esc(b?.title)}"></label>
+      <label class="field">Autor<input name="author" value="${esc(b?.author)}"></label>
+      <label class="field">Klappentext<textarea name="description" rows="3">${esc(b?.description)}</textarea></label>
+      <div class="cover-row">
+        <div class="cover-thumb" id="cthumb">${cover ? `<img src="${cover}" alt="">` : 'Kein Cover'}</div>
+        <label class="btn ghost">Cover auswählen<input type="file" accept="image/*" id="cfile" hidden></label>
       </div>
-    </div>
-
-    <div class="header-actions">
-      <button id="copySourceBtn" class="btn-primary" type="button">📋 Copy-Paste: index.html</button>
-      <button id="copyBooksJsonBtn" class="btn-green" type="button">📦 Copy-Paste: Bücher-JSON</button>
-      <button id="apkGuideBtn" type="button">📱 APK-Build Hinweis</button>
-    </div>
-  </header>
-
-  <main class="container">
-    <!-- Linke Spalte: Bücherbibliothek, Import & Export -->
-    <section class="panel">
-      <div class="panel-title">
-        <span>📚 Bücher & Cover (<span id="bookCount">0</span>)</span>
-        <button id="newBookBtn" class="btn-green" type="button">+ Neues Buch</button>
+      <div class="dlg-actions">
+        ${b ? '<button type="button" class="danger" id="bdel">Löschen</button>' : ''}
+        <span class="grow"></span>
+        <button type="button" class="ghost" id="bcancel">Abbrechen</button>
+        <button class="primary">Speichern</button>
       </div>
-
-      <div class="io-bar">
-        <button id="exportJsonFileBtn" type="button">⬇ Export (.json)</button>
-        <label class="file-btn" title="JSON-Datei mit Büchern importieren">
-          ⬆ Import (.json)
-          <input id="importJsonFileInput" type="file" accept="application/json,.json" />
-        </label>
-        <button id="pasteImportBtn" type="button">📥 JSON einfügen</button>
-      </div>
-
-      <div id="booksGrid" class="books-grid"></div>
-    </section>
-
-    <!-- Rechte Spalte: Vorlese-Player, Seiten-Scanner & Editor -->
-    <section class="panel">
-      <div class="reader-header">
-        <div id="activeCoverBox" class="active-cover-box"></div>
-        <div style="flex: 1; min-width: 0;">
-          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
-            <h2 id="activeBookTitle" style="margin:0; font-size:1.3rem;">Kein Buch ausgewählt</h2>
-            <button id="deleteBookBtn" class="btn-danger" type="button" disabled>🗑 Buch löschen</button>
-          </div>
-          <p id="activeBookAuthor" style="margin:4px 0 10px; color:var(--muted); font-size:0.9rem;">—</p>
-
-          <div class="controls-row">
-            <button id="playBtn" class="btn-primary" type="button" disabled>▶ Vorlesen</button>
-            <button id="pauseBtn" type="button" disabled>⏸ Pause</button>
-            <button id="resumeBtn" type="button" disabled>⏯ Weiter</button>
-            <button id="stopBtn" class="btn-danger" type="button" disabled>⏹ Stopp</button>
-          </div>
-
-          <div class="controls-row" style="margin-bottom:0;">
-            <select id="voiceSelect" title="Stimme wählen" style="max-width: 260px;"></select>
-            <div class="range-group">
-              <span>Tempo:</span>
-              <input id="rateRange" type="range" min="0.6" max="1.8" step="0.05" value="1.0" />
-              <span id="rateVal">1.00x</span>
-            </div>
-            <div class="range-group">
-              <span>Tonhöhe:</span>
-              <input id="pitchRange" type="range" min="0.6" max="1.5" step="0.05" value="1.0" />
-              <span id="pitchVal">1.00</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="text-toolbar">
-        <label for="bookTextArea" style="font-weight:600; color:var(--neon-cyan);">
-          Buchtext zum Vorlesen (wird automatisch gespeichert)
-        </label>
-        <div class="scan-actions">
-          <select id="ocrLangSelect" title="OCR-Sprache">
-            <option value="deu" selected>OCR: Deutsch (deu)</option>
-            <option value="eng">OCR: Englisch (eng)</option>
-            <option value="fra">OCR: Französisch (fra)</option>
-            <option value="spa">OCR: Spanisch (spa)</option>
-          </select>
-          <select id="ocrInsertMode" title="Wie gescannter Text eingefügt wird">
-            <option value="append" selected>Text anhängen</option>
-            <option value="replace">Text ersetzen</option>
-          </select>
-          <label id="scanCameraLabel" class="file-btn disabled" title="Buchseite mit Kamera scannen">
-            📸 Seite scannen
-            <input id="scanPageCameraInput" type="file" accept="image/*" capture="environment" />
-          </label>
-          <label id="scanFileLabel" class="file-btn disabled" title="Seitenbild als Datei scannen">
-            📄 Bild scannen
-            <input id="scanPageFileInput" type="file" accept="image/*" />
-          </label>
-        </div>
-      </div>
-
-      <textarea id="bookTextArea" class="book-text" placeholder="Erstelle links ein neues Buch, scanne eine Seite mit der Kamera oder füge Text ein..."></textarea>
-
-      <div class="form-grid">
-        <input id="editTitleInput" type="text" placeholder="Buchtitel" />
-        <input id="editAuthorInput" type="text" placeholder="Autor / Kategorie" />
-        <input id="editCoverUrlInput" type="url" placeholder="Cover-Bild URL (https://...)" />
-        <div class="cover-upload-row">
-          <label id="coverCameraLabel" class="file-btn disabled" title="Cover-Foto mit Kamera aufnehmen">
-            📷 Cover-Kamera
-            <input id="cameraCoverInput" type="file" accept="image/*" capture="environment" />
-          </label>
-          <label id="coverFileLabel" class="file-btn disabled" title="Cover-Bilddatei wählen">
-            🖼 Cover-Datei
-            <input id="editCoverFileInput" type="file" accept="image/*" />
-          </label>
-        </div>
-        <div class="full" style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button id="saveBookMetaBtn" class="btn-green" type="button" disabled>💾 Buchdaten & Cover speichern</button>
-          <button id="copyCurrentTextBtn" type="button" disabled>📋 Text kopieren</button>
-        </div>
-      </div>
-
-      <div class="status-bar">
-        <span id="statusText">[STATUS] Keine Bücher geladen – klicke auf "+ Neues Buch" oder importiere JSON.</span>
-        <span id="progressText">Zeichen: 0 / 0</span>
-      </div>
-    </section>
-  </main>
-
-  <!-- Modal für Copy/Paste, JSON-Import & APK-Hinweis -->
-  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 id="modalTitle" style="margin:0; color:var(--neon-cyan);">Vorschau</h3>
-        <div style="display:flex; gap:8px;">
-          <button id="modalActionBtn" class="btn-primary" type="button">📋 Alles kopieren</button>
-          <button id="closeModalBtn" class="btn-danger" type="button">✕ Schließen</button>
-        </div>
-      </div>
-      <div id="modalBody"></div>
-    </div>
-  </div>
-
-  <script>
-    const STORAGE_KEY = "neon_book_reader_library_v3_ocr";
-
-    let state = {
-      books: [],
-      selectedId: null,
-      rate: 1.0,
-      pitch: 1.0,
-      voiceName: "",
-      ocrLang: "deu",
-      ocrInsertMode: "append"
-    };
-
-    let modalMode = "view"; // "view" | "import"
-    let isScanning = false;
-
-    const el = {
-      booksGrid: document.getElementById("booksGrid"),
-      bookCount: document.getElementById("bookCount"),
-      activeCoverBox: document.getElementById("activeCoverBox"),
-      activeBookTitle: document.getElementById("activeBookTitle"),
-      activeBookAuthor: document.getElementById("activeBookAuthor"),
-      bookTextArea: document.getElementById("bookTextArea"),
-      editTitleInput: document.getElementById("editTitleInput"),
-      editAuthorInput: document.getElementById("editAuthorInput"),
-      editCoverUrlInput: document.getElementById("editCoverUrlInput"),
-      cameraCoverInput: document.getElementById("cameraCoverInput"),
-      editCoverFileInput: document.getElementById("editCoverFileInput"),
-      coverCameraLabel: document.getElementById("coverCameraLabel"),
-      coverFileLabel: document.getElementById("coverFileLabel"),
-      ocrLangSelect: document.getElementById("ocrLangSelect"),
-      ocrInsertMode: document.getElementById("ocrInsertMode"),
-      scanPageCameraInput: document.getElementById("scanPageCameraInput"),
-      scanPageFileInput: document.getElementById("scanPageFileInput"),
-      scanCameraLabel: document.getElementById("scanCameraLabel"),
-      scanFileLabel: document.getElementById("scanFileLabel"),
-      saveBookMetaBtn: document.getElementById("saveBookMetaBtn"),
-      copyCurrentTextBtn: document.getElementById("copyCurrentTextBtn"),
-      newBookBtn: document.getElementById("newBookBtn"),
-      deleteBookBtn: document.getElementById("deleteBookBtn"),
-      exportJsonFileBtn: document.getElementById("exportJsonFileBtn"),
-      importJsonFileInput: document.getElementById("importJsonFileInput"),
-      pasteImportBtn: document.getElementById("pasteImportBtn"),
-      playBtn: document.getElementById("playBtn"),
-      pauseBtn: document.getElementById("pauseBtn"),
-      resumeBtn: document.getElementById("resumeBtn"),
-      stopBtn: document.getElementById("stopBtn"),
-      voiceSelect: document.getElementById("voiceSelect"),
-      rateRange: document.getElementById("rateRange"),
-      pitchRange: document.getElementById("pitchRange"),
-      rateVal: document.getElementById("rateVal"),
-      pitchVal: document.getElementById("pitchVal"),
-      statusText: document.getElementById("statusText"),
-      progressText: document.getElementById("progressText"),
-      copySourceBtn: document.getElementById("copySourceBtn"),
-      copyBooksJsonBtn: document.getElementById("copyBooksJsonBtn"),
-      apkGuideBtn: document.getElementById("apkGuideBtn"),
-      modalBackdrop: document.getElementById("modalBackdrop"),
-      modalTitle: document.getElementById("modalTitle"),
-      modalBody: document.getElementById("modalBody"),
-      modalActionBtn: document.getElementById("modalActionBtn"),
-      closeModalBtn: document.getElementById("closeModalBtn")
-    };
-
-    function setStatus(msg) {
-      el.statusText.textContent = "[STATUS] " + msg;
-    }
-
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (err) {
-        setStatus("Speicherwarnung (z. B. großes Cover-Bild): " + err.message);
-      }
-    }
-
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.books)) {
-            state = {
-              ...state,
-              ...parsed,
-              books: parsed.books
-            };
-            if (state.books.length > 0 && !state.books.some(b => b.id === state.selectedId)) {
-              state.selectedId = state.books[0].id;
-            } else if (state.books.length === 0) {
-              state.selectedId = null;
-            }
-            return;
-          }
-        }
-      } catch (_) {}
-      state.books = [];
-      state.selectedId = null;
-    }
-
-    function getSelectedBook() {
-      return state.books.find(b => b.id === state.selectedId) || null;
-    }
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function createFallbackCover(title) {
-      const div = document.createElement("div");
-      div.className = "book-cover-fallback";
-      div.textContent = title || "Ohne Cover";
-      return div;
-    }
-
-    function renderBooksGrid() {
-      el.booksGrid.innerHTML = "";
-      el.bookCount.textContent = String(state.books.length);
-
-      if (!state.books.length) {
-        const empty = document.createElement("div");
-        empty.className = "empty-books";
-        empty.innerHTML = `
-          <div style="font-weight:700; color:var(--text); margin-bottom:6px;">Keine Standard-Bücher vorhanden</div>
-          <div>Klicke auf <strong>+ Neues Buch</strong> oder importiere eine <strong>.json</strong>-Datei.</div>
-        `;
-        el.booksGrid.appendChild(empty);
-        return;
-      }
-
-      for (const book of state.books) {
-        const card = document.createElement("div");
-        card.className = "book-card" + (book.id === state.selectedId ? " active" : "");
-        card.onclick = () => {
-          stopSpeaking();
-          state.selectedId = book.id;
-          saveState();
-          renderAll();
-          setStatus(`Buch geladen: "${book.title}"`);
-        };
-
-        if (book.cover) {
-          const img = document.createElement("img");
-          img.className = "book-cover";
-          img.src = book.cover;
-          img.alt = book.title;
-          img.onerror = () => {
-            img.replaceWith(createFallbackCover(book.title));
-          };
-          card.appendChild(img);
-        } else {
-          card.appendChild(createFallbackCover(book.title));
-        }
-
-        const meta = document.createElement("div");
-        meta.className = "book-meta";
-        meta.innerHTML = `
-          <div class="book-title">${escapeHtml(book.title || "Unbenannt")}</div>
-          <div class="book-author">${escapeHtml(book.author || "Ohne Autor")}</div>
-        `;
-        card.appendChild(meta);
-        el.booksGrid.appendChild(card);
-      }
-    }
-
-    function renderReader() {
-      const book = getSelectedBook();
-      const hasBook = Boolean(book) && !isScanning;
-
-      el.deleteBookBtn.disabled = !hasBook;
-      el.playBtn.disabled = !hasBook;
-      el.saveBookMetaBtn.disabled = !hasBook;
-      el.copyCurrentTextBtn.disabled = !hasBook;
-      el.bookTextArea.disabled = !hasBook;
-      el.editTitleInput.disabled = !hasBook;
-      el.editAuthorInput.disabled = !hasBook;
-      el.editCoverUrlInput.disabled = !hasBook;
-      el.cameraCoverInput.disabled = !hasBook;
-      el.editCoverFileInput.disabled = !hasBook;
-      el.scanPageCameraInput.disabled = !hasBook;
-      el.scanPageFileInput.disabled = !hasBook;
-
-      el.coverCameraLabel.classList.toggle("disabled", !hasBook);
-      el.coverFileLabel.classList.toggle("disabled", !hasBook);
-      el.scanCameraLabel.classList.toggle("disabled", !hasBook);
-      el.scanFileLabel.classList.toggle("disabled", !hasBook);
-
-      if (!book) {
-        el.activeBookTitle.textContent = "Kein Buch ausgewählt";
-        el.activeBookAuthor.textContent = "Lege links ein neues Buch an oder importiere Bücher.";
-        el.bookTextArea.value = "";
-        el.editTitleInput.value = "";
-        el.editAuthorInput.value = "";
-        el.editCoverUrlInput.value = "";
-        el.activeCoverBox.innerHTML = `<div class="book-cover-fallback" style="width:100%;height:100%;aspect-ratio:auto;">Leer</div>`;
-        updateProgress(0, 0);
-        return;
-      }
-
-      el.activeBookTitle.textContent = book.title || "Unbenanntes Buch";
-      el.activeBookAuthor.textContent = book.author || "Unbekannter Autor";
-      el.bookTextArea.value = book.text || "";
-      el.editTitleInput.value = book.title || "";
-      el.editAuthorInput.value = book.author || "";
-      el.editCoverUrlInput.value = book.cover && !book.cover.startsWith("data:") ? book.cover : "";
-
-      el.activeCoverBox.innerHTML = "";
-      if (book.cover) {
-        const img = document.createElement("img");
-        img.src = book.cover;
-        img.alt = book.title;
-        img.onerror = () => {
-          el.activeCoverBox.innerHTML = `<div class="book-cover-fallback" style="width:100%;height:100%;aspect-ratio:auto;">${escapeHtml(book.title)}</div>`;
-        };
-        el.activeCoverBox.appendChild(img);
-      } else {
-        el.activeCoverBox.innerHTML = `<div class="book-cover-fallback" style="width:100%;height:100%;aspect-ratio:auto;">${escapeHtml(book.title || "Cover")}</div>`;
-      }
-
-      updateProgress(0, (book.text || "").length);
-    }
-
-    function updateProgress(current, total) {
-      el.progressText.textContent = `Zeichen: ${current} / ${total}`;
-    }
-
-    function populateVoices() {
-      if (!("speechSynthesis" in window)) return;
-      const voices = window.speechSynthesis.getVoices();
-      el.voiceSelect.innerHTML = "";
-
-      if (!voices.length) {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "System-Standardstimme";
-        el.voiceSelect.appendChild(opt);
-        return;
-      }
-
-      const sorted = [...voices].sort((a, b) => {
-        const aDe = a.lang.toLowerCase().startsWith("de") ? 0 : 1;
-        const bDe = b.lang.toLowerCase().startsWith("de") ? 0 : 1;
-        return aDe - bDe || a.name.localeCompare(b.name);
+    </form>`, d => {
+      d.querySelector('#bcancel').onclick = () => d.close();
+      d.querySelector('#cfile').onchange = async e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          cover = await fileToCover(f);
+          d.querySelector('#cthumb').innerHTML = `<img src="${cover}" alt="">`;
+        } catch { toast('Bild konnte nicht gelesen werden'); }
+      };
+      d.querySelector('#bdel')?.addEventListener('click', async () => {
+        if (!confirm(`„${b.title}“ mit allen Seiten löschen?`)) return;
+        lib.books = lib.books.filter(x => x.id !== b.id);
+        await save();
+        d.close();
+        go('#/');
       });
+      d.querySelector('#bf').onsubmit = async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const title = f.get('title').trim();
+        if (!title) return;
+        const data = {
+          title,
+          author: f.get('author').trim(),
+          description: f.get('description').trim(),
+          cover
+        };
+        if (b) Object.assign(b, data);
+        else lib.books.unshift({ id: uid(), ...data, lastRead: 1, pages: [], updatedAt: Date.now() });
+        await save();
+        d.close();
+        render();
+      };
+    });
+}
 
-      for (const v of sorted) {
-        const opt = document.createElement("option");
-        opt.value = v.name;
-        opt.textContent = `${v.name} (${v.lang})`;
-        if (v.name === state.voiceName) opt.selected = true;
-        el.voiceSelect.appendChild(opt);
-      }
+function pageDialog(b, i) {
+  const p = b.pages[i];
+  openDialog(`
+    <form class="dlg-body" id="pf">
+      <h2>S${i + 1} bearbeiten</h2>
+      <label class="field">Text<textarea name="text" rows="10">${esc(p.cleanText)}</textarea></label>
+      <details><summary>Original-Erkennung anzeigen</summary><pre class="raw">${esc(p.rawText)}</pre></details>
+      <div class="dlg-actions">
+        <span class="grow"></span>
+        <button type="button" class="ghost" id="pc">Abbrechen</button>
+        <button class="primary">Speichern</button>
+      </div>
+    </form>`, d => {
+      d.querySelector('#pc').onclick = () => d.close();
+      d.querySelector('#pf').onsubmit = async e => {
+        e.preventDefault();
+        p.cleanText = new FormData(e.target).get('text').trim();
+        await save();
+        d.close();
+        render();
+      };
+    });
+}
+
+/* ============ Bibliothek ============ */
+function coverHtml(b, cls = 'cover') {
+  if (b.cover) return `<img class="${cls}" src="${b.cover}" alt="">`;
+  const hue = [...b.title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  const initial = esc((b.title.trim()[0] || '?').toUpperCase());
+  return `<div class="${cls} placeholder" style="--h:${hue}"><span>${initial}</span></div>`;
+}
+function tileHtml(b) {
+  const last = b.pages.length ? `zuletzt S${clamp(b.lastRead, 1, b.pages.length)}` : 'noch leer';
+  return `
+    <a class="tile" href="#/book/${b.id}">
+      ${coverHtml(b)}
+      <div class="tile-text">
+        <strong>${esc(b.title)}</strong>
+        ${b.author ? `<span>${esc(b.author)}</span>` : ''}
+        <small>${b.pages.length} Seiten · ${last}</small>
+      </div>
+    </a>`;
+}
+
+function renderLibrary() {
+  setHeader('Shalltoo', {
+    actions: '<button class="ghost" data-act="import">Import</button><button class="ghost" data-act="export">Export</button>',
+    onAction: act => {
+      if (act === 'import') pickBackup();
+      if (act === 'export') exportBackup();
     }
+  });
+  view.innerHTML = lib.books.length
+    ? `<div class="grid">${lib.books.map(tileHtml).join('')}</div>`
+    : '<p class="empty">Noch keine Bücher. Tippe auf +, um eines anzulegen.</p>';
+  view.insertAdjacentHTML('beforeend', '<button class="fab" data-act="new" aria-label="Neues Buch">+</button>');
+  view.onclick = e => { if (e.target.closest('[data-act="new"]')) bookDialog(null); };
+}
 
-    function setPlaybackButtons(playing, paused) {
-      const hasBook = Boolean(getSelectedBook()) && !isScanning;
-      el.playBtn.disabled = !hasBook || playing;
-      el.pauseBtn.disabled = !playing || paused;
-      el.resumeBtn.disabled = !playing || !paused;
-      el.stopBtn.disabled = !playing && !paused;
+/* Backup im gleichen Format wie die Android-App (app/version/projects) */
+function toBackup() {
+  return JSON.stringify({
+    app: 'Shalltoo',
+    version: 1,
+    projects: lib.books.map(b => ({
+      title: b.title,
+      author: b.author,
+      description: b.description,
+      lastReadPageNumber: b.lastRead,
+      pages: b.pages.map((p, i) => ({ pageNumber: i + 1, rawText: p.rawText, cleanText: p.cleanText }))
+    }))
+  }, null, 2);
+}
+function fromBackup(text) {
+  const root = JSON.parse(text);
+  const books = [];
+  for (const o of root.projects || []) {
+    const title = String(o.title ?? '').trim();
+    if (!title) continue;
+    const pages = (o.pages || [])
+      .slice()
+      .sort((a, b) => (a.pageNumber ?? 0) - (b.pageNumber ?? 0))
+      .map(pg => {
+        const clean = pg.cleanText ?? '';
+        return { id: uid(), rawText: pg.rawText ?? clean, cleanText: clean, createdAt: Date.now() };
+      });
+    books.push({
+      id: uid(), title,
+      author: o.author || '',
+      description: o.description || '',
+      cover: null,
+      lastRead: Math.max(1, o.lastReadPageNumber || 1),
+      pages, updatedAt: Date.now()
+    });
+  }
+  return books;
+}
+function exportBackup() {
+  const blob = new Blob([toBackup()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'shalltoo-backup.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function pickBackup() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'application/json,.json';
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    try {
+      const books = fromBackup(await f.text());
+      if (!books.length) { toast('Keine gültigen Bücher in der Datei gefunden'); return; }
+      lib.books.unshift(...books);
+      await save();
+      toast(`${books.length} Buch/Bücher importiert`);
+      render();
+    } catch {
+      toast('Import fehlgeschlagen: Datei ist kein gültiges Backup');
     }
+  };
+  inp.click();
+}
 
-    function stopSpeaking() {
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
+/* ============ Buchansicht ============ */
+function pageRowHtml(p, i, n) {
+  const preview = p.cleanText.slice(0, 160) || '(kein Text erkannt)';
+  return `
+    <li class="page">
+      <button class="page-text" data-act="editpage" data-i="${i}">
+        <b>S${i + 1}</b><span>${esc(preview)}</span>
+      </button>
+      <div class="tools">
+        <button class="ghost" data-act="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="nach oben">↑</button>
+        <button class="ghost" data-act="down" data-i="${i}" ${i === n - 1 ? 'disabled' : ''} aria-label="nach unten">↓</button>
+        <button class="ghost danger" data-act="del" data-i="${i}" aria-label="löschen">✕</button>
+      </div>
+    </li>`;
+}
+
+function renderBook(id) {
+  const b = book(id);
+  if (!b) return notFound('Buch nicht gefunden.');
+  const hasPages = b.pages.length > 0;
+  const lastPage = clamp(b.lastRead, 1, Math.max(1, b.pages.length));
+  setHeader(b.title, {
+    back: '#/',
+    actions: '<button class="ghost" data-act="edit">Bearbeiten</button>',
+    onAction: act => { if (act === 'edit') bookDialog(b); }
+  });
+  view.innerHTML = `
+    <section class="bookinfo">
+      <div class="cover-box">${coverHtml(b)}</div>
+      <div class="info">
+        ${b.author ? `<p class="author">${esc(b.author)}</p>` : ''}
+        ${b.description ? `<p class="desc">${esc(b.description)}</p>` : ''}
+        <p class="meta">${b.pages.length} Seiten${hasPages ? ` · zuletzt S${lastPage}` : ''}</p>
+        <div class="row">
+          <a class="btn" href="#/book/${b.id}/capture">Seiten erfassen</a>
+          ${hasPages ? `<a class="btn primary" href="#/book/${b.id}/read/${lastPage}">Vorlesen</a>` : ''}
+        </div>
+      </div>
+    </section>
+    ${hasPages
+      ? `<ol class="pages">${b.pages.map((p, i) => pageRowHtml(p, i, b.pages.length)).join('')}</ol>`
+      : '<p class="empty">Noch keine Seiten. Tippe auf „Seiten erfassen“.</p>'}`;
+
+  view.onclick = e => {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const i = +el.dataset.i;
+    switch (el.dataset.act) {
+      case 'editpage':
+        pageDialog(b, i);
+        break;
+      case 'up':
+      case 'down': {
+        const j = i + (el.dataset.act === 'up' ? -1 : 1);
+        if (j < 0 || j >= b.pages.length) return;
+        [b.pages[i], b.pages[j]] = [b.pages[j], b.pages[i]];
+        save().then(render);
+        break;
       }
-      setPlaybackButtons(false, false);
-      const book = getSelectedBook();
-      updateProgress(0, (el.bookTextArea.value || (book ? book.text : "") || "").length);
+      case 'del':
+        if (!confirm(`S${i + 1} löschen?`)) return;
+        b.pages.splice(i, 1);
+        save().then(render);
+        break;
     }
+  };
+}
 
-    function startSpeaking() {
-      if (!("speechSynthesis" in window)) {
-        setStatus("Fehler: Dein Browser unterstützt speechSynthesis nicht.");
-        return;
+function notFound(msg) {
+  setHeader('Shalltoo', { back: '#/' });
+  view.innerHTML = `<p class="empty">${esc(msg)}</p>`;
+}
+
+/* ============ Erfassen: Kamera, Trennlinie, OCR ============ */
+let stream = null;
+let ocrWorker = null;
+let tessPromise = null;
+let busy = false;
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  tessPromise ??= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = () => res(window.Tesseract);
+    s.onerror = () => { tessPromise = null; rej(new Error('OCR-Bibliothek konnte nicht geladen werden')); };
+    document.head.append(s);
+  });
+  return tessPromise;
+}
+
+function drawToCanvas(src, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').drawImage(src, 0, 0, w, h);
+  return c;
+}
+function cropCanvas(src, x, w) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = src.height;
+  c.getContext('2d').drawImage(src, x, 0, w, src.height, 0, 0, w, src.height);
+  return c;
+}
+function splitCanvas(c, frac) {
+  const w = clamp(Math.round(c.width * frac), 1, c.width - 1);
+  return [cropCanvas(c, 0, w), cropCanvas(c, w, c.width - w)];
+}
+/* Für OCR: auf maximal 2400 px verkleinern, Graustufen und Kontrast */
+function prepareForOcr(src) {
+  const s = Math.min(1, 2400 / Math.max(src.width, src.height));
+  const c = drawToCanvas(src, Math.round(src.width * s), Math.round(src.height * s));
+  const ctx = c.getContext('2d');
+  if ('filter' in ctx) {
+    const tmp = drawToCanvas(c, c.width, c.height);
+    ctx.filter = 'grayscale(1) contrast(1.35)';
+    ctx.drawImage(tmp, 0, 0);
+    ctx.filter = 'none';
+  }
+  return c;
+}
+
+async function recognize(canvas) {
+  const T = await loadTesseract();
+  if (!ocrWorker) {
+    setStatus('Sprachdaten für Deutsch werden geladen … (nur beim ersten Mal)');
+    ocrWorker = await T.createWorker('deu', 1, {
+      logger: m => {
+        if (m.status === 'recognizing text') setStatus(`Erkenne Text … ${Math.round(m.progress * 100)} %`);
       }
-      const text = el.bookTextArea.value.trim();
-      if (!text) {
-        setStatus("Kein Text zum Vorlesen vorhanden.");
-        return;
-      }
+    });
+  }
+  const { data } = await ocrWorker.recognize(prepareForOcr(canvas));
+  return data.text;
+}
 
-      stopSpeaking();
+const setStatus = t => { const el = $('#status'); if (el) el.textContent = t; };
+const setShootEnabled = on => { const el = $('#shoot'); if (el) el.disabled = !on; };
 
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = state.rate;
-      utter.pitch = state.pitch;
+async function ingest(canvas, bookId, double, frac) {
+  if (busy) { setStatus('Bitte warten, die letzte Seite wird noch erkannt …'); return; }
+  const b = book(bookId);
+  if (!b) return;
+  busy = true;
+  setShootEnabled(false);
+  setStatus('Erkenne Text …');
+  try {
+    const parts = double ? splitCanvas(canvas, frac) : [canvas];
+    const texts = [];
+    for (const part of parts) texts.push(await recognize(part));
+    for (const raw of texts) {
+      b.pages.push({ id: uid(), rawText: raw, cleanText: cleanText(raw), createdAt: Date.now() });
+    }
+    b.updatedAt = Date.now();
+    await save();
+    setStatus(`${parts.length === 2 ? '2 Seiten' : '1 Seite'} gespeichert · Buch hat jetzt ${b.pages.length} Seiten`);
+    const last = $('#last');
+    if (last) {
+      last.hidden = false;
+      last.innerHTML = `<h4>Zuletzt erkannt</h4>` + texts.map((t, i) =>
+        `<p><b>${parts.length === 2 ? (i ? 'Rechts: ' : 'Links: ') : ''}</b>${esc(cleanText(t)) || '(kein Text erkannt)'}</p>`
+      ).join('');
+    }
+  } catch (err) {
+    setStatus('Fehler bei der Texterkennung: ' + (err?.message || err));
+  } finally {
+    busy = false;
+    setShootEnabled(true);
+  }
+}
 
-      const voices = window.speechSynthesis.getVoices();
-      const chosen = voices.find(v => v.name === el.voiceSelect.value);
+function renderCapture(id) {
+  const b = book(id);
+  if (!b) return notFound('Buch nicht gefunden.');
+  setHeader(`${b.title} · erfassen`, { back: `#/book/${id}` });
+  view.innerHTML = `
+    <div class="capture">
+      <div class="stage" id="stage">
+        <video id="cam" playsinline muted autoplay></video>
+        <div class="split" id="split" aria-label="Trennlinie verschieben"></div>
+        <div class="camera-msg" id="camMsg">Kamera wird gestartet …</div>
+      </div>
+      <div class="modes" role="radiogroup">
+        <label class="chip on" id="m-single"><input type="radio" name="mode" value="single" checked hidden> Einzelseite</label>
+        <label class="chip" id="m-double"><input type="radio" name="mode" value="double" hidden> Doppelseite</label>
+      </div>
+      <div class="row">
+        <button class="primary big" id="shoot" disabled>Foto aufnehmen</button>
+        <label class="btn ghost">Foto wählen<input type="file" accept="image/*" id="pick" hidden></label>
+      </div>
+      <p class="status" id="status">Bereit</p>
+      <p class="hint">Bei Doppelseite die gelbe Linie auf den Buchfalz ziehen. Mit „Foto wählen“ geht es auch ohne Kamera.</p>
+      <div class="last" id="last" hidden></div>
+    </div>`;
+
+  const cam = $('#cam');
+  const stage = $('#stage');
+  const split = $('#split');
+  let frac = 0.5;
+  let geo = { x0: 0, w: 1 };
+  const isDouble = () => view.querySelector('input[name=mode]:checked').value === 'double';
+
+  /* Position der Linie auf das tatsächlich sichtbare Videobild abbilden (object-fit: contain) */
+  function layoutSplit() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const vw = cam.videoWidth, vh = cam.videoHeight;
+    if (vw && vh) {
+      const va = vw / vh, sa = sw / sh;
+      geo = sa > va ? { x0: (sw - sh * va) / 2, w: sh * va } : { x0: 0, w: sw };
+    } else {
+      geo = { x0: 0, w: sw };
+    }
+    split.style.left = (geo.x0 + frac * geo.w) + 'px';
+  }
+  const onResize = () => layoutSplit();
+  window.addEventListener('resize', onResize);
+  cam.addEventListener('loadedmetadata', layoutSplit);
+
+  split.addEventListener('pointerdown', e => split.setPointerCapture(e.pointerId));
+  split.addEventListener('pointermove', e => {
+    if (!split.hasPointerCapture(e.pointerId)) return;
+    const r = stage.getBoundingClientRect();
+    frac = clamp((e.clientX - r.left - geo.x0) / geo.w, 0.1, 0.9);
+    split.style.left = (geo.x0 + frac * geo.w) + 'px';
+  });
+
+  view.querySelectorAll('input[name=mode]').forEach(inp => inp.onchange = () => {
+    const double = isDouble();
+    split.classList.toggle('on', double);
+    $('#m-single').classList.toggle('on', !double);
+    $('#m-double').classList.toggle('on', double);
+    layoutSplit();
+  });
+
+  let cancelled = false;
+  async function startCam() {
+    const msg = $('#camMsg');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      msg.textContent = 'Kamera im Browser nicht verfügbar. Nutze „Foto wählen“.';
+      return;
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+        audio: false
+      });
+      if (cancelled) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s;
+      cam.srcObject = s;
+      await cam.play();
+      msg.hidden = true;
+      setShootEnabled(true);
+      layoutSplit();
+    } catch (e) {
+      msg.textContent = `Kamera nicht erreichbar (${e.name || 'Fehler'}). Nutze „Foto wählen“.`;
+    }
+  }
+
+  $('#shoot').onclick = () => {
+    if (!cam.videoWidth) return;
+    const c = drawToCanvas(cam, cam.videoWidth, cam.videoHeight);
+    ingest(c, id, isDouble(), frac);
+  };
+  $('#pick').onchange = async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setStatus('Bild wird geladen …');
+    try {
+      const bmp = await createImageBitmap(f);
+      await ingest(drawToCanvas(bmp, bmp.width, bmp.height), id, isDouble(), frac);
+    } catch {
+      setStatus('Bild konnte nicht gelesen werden');
+    }
+  };
+
+  teardown = () => {
+    cancelled = true;
+    window.removeEventListener('resize', onResize);
+    stream?.getTracks().forEach(t => t.stop());
+    stream = null;
+    ocrWorker?.terminate();
+    ocrWorker = null;
+  };
+
+  startCam();
+}
+
+/* ============ Vorlesen ============ */
+const reader = { bookId: null, pageIdx: 0, sentences: [], index: 0, playing: false, paused: false, gen: 0 };
+
+function germanVoices() {
+  if (!synth) return [];
+  return synth.getVoices()
+    .filter(v => /^de\b/i.test(v.lang))
+    .sort((a, b) => (Number(a.localService) - Number(b.localService)) || a.name.localeCompare(b.name));
+}
+function currentVoice() {
+  const vs = germanVoices();
+  return vs.find(v => v.voiceURI === prefs.voice) || vs[0] || null;
+}
+function setVStatus(msg) {
+  const el = $('#vstatus');
+  if (!el) return;
+  if (msg) { el.textContent = msg; return; }
+  const v = currentVoice();
+  el.textContent = v
+    ? `${v.name} · ${v.localService ? 'lokal' : 'online'}`
+    : 'Keine deutsche Stimme gefunden. Bitte in den Systemeinstellungen installieren.';
+}
+function fillVoices() {
+  const sel = $('#voice');
+  if (!sel) return;
+  const vs = germanVoices();
+  const current = currentVoice();
+  sel.innerHTML = vs.length
+    ? vs.map(v => `<option value="${esc(v.voiceURI)}" ${current && v.voiceURI === current.voiceURI ? 'selected' : ''}>${esc(v.name)} · ${v.localService ? 'lokal' : 'online'}</option>`).join('')
+    : '<option>Keine deutsche Stimme</option>';
+  setVStatus();
+}
+if (synth) synth.onvoiceschanged = () => { if ($('#voice')) fillVoices(); };
+
+const currentPage = () => book(reader.bookId)?.pages[reader.pageIdx];
+
+function halt() {
+  reader.gen++;
+  synth?.cancel();
+  reader.playing = false;
+  reader.paused = false;
+}
+function stopSpeech() {
+  halt();
+  reader.index = 0;
+  reader.bookId = null;
+}
+
+function speakFrom(i) {
+  if (!synth) { setVStatus('Vorlesen wird in diesem Browser nicht unterstützt.'); return; }
+  const gen = ++reader.gen;
+  synth.cancel();
+  if (i >= reader.sentences.length) return finishPage();
+
+  reader.playing = true;
+  reader.paused = false;
+  reader.index = i;
+  const voice = currentVoice();
+  for (let j = i; j < reader.sentences.length; j++) {
+    const u = new SpeechSynthesisUtterance(reader.sentences[j]);
+    u.lang = voice?.lang || 'de-DE';
+    if (voice) u.voice = voice;
+    u.rate = prefs.rate;
+    u.pitch = prefs.pitch;
+    u.onstart = () => {
+      if (gen !== reader.gen) return;
+      reader.index = j;
+      ui();
+    };
+    u.onend = () => {
+      if (gen !== reader.gen) return;
+      if (j === reader.sentences.length - 1) finishPage();
+    };
+    u.onerror = e => {
+      if (gen !== reader.gen || e.error === 'interrupted' || e.error === 'canceled') return;
+      reader.playing = false;
+      setVStatus(`Sprachausgabe-Fehler: ${e.error}`);
+      ui();
+    };
+    synth.speak(u);
+  }
+  ui();
+}
+
+function pauseReading() {
+  if (!reader.playing) return;
+  reader.gen++;
+  synth?.cancel();
+  reader.playing = false;
+  reader.paused = true;
+  ui();
+}
+function togglePlay() {
+  if (reader.playing) pauseReading();
+  else speakFrom(reader.index);
+}
+function stopReading() {
+  halt();
+  reader.index = 0;
+  ui();
+}
+function finishPage() {
+  reader.playing = false;
+  reader.paused = false;
+  reader.index = 0;
+  const b = book(reader.bookId);
+  if (prefs.auto && b && reader.pageIdx < b.pages.length - 1) goPage(reader.pageIdx + 1, true);
+  else ui();
+}
+
+function goPage(n, autoplay) {
+  const b = book(reader.bookId);
+  if (!b) return;
+  halt();
+  reader.pageIdx = clamp(n, 0, b.pages.length - 1);
+  reader.index = 0;
+  b.lastRead = reader.pageIdx + 1;
+  save();
+  history.replaceState(null, '', `#/book/${b.id}/read/${b.lastRead}`);
+  renderText();
+  if (autoplay) speakFrom(0);
+  else ui();
+}
+
+function renderText() {
+  const b = book(reader.bookId);
+  const p = currentPage();
+  reader.sentences = splitSentences(p?.cleanText ?? '');
+  const art = $('#text');
+  art.innerHTML = reader.sentences.length
+    ? reader.sentences.map((s, i) => `<span class="s" data-i="${i}">${esc(s)}</span>`).join(' ')
+    : '<p class="empty">Kein lesbarer Text auf dieser Seite.</p>';
+  if (b) setHeaderPos(`S${reader.pageIdx + 1} von ${b.pages.length}`);
+  ui();
+}
+function setHeaderPos(text) {
+  const el = $('#pos');
+  if (el) el.textContent = text;
+}
+
+/* Aktualisiert Satzmarkierung, Play-Button und Seitennavigation */
+function ui() {
+  const art = $('#text');
+  if (!art) return;
+  art.querySelectorAll('.s').forEach(el =>
+    el.classList.toggle('active', +el.dataset.i === reader.index && (reader.playing || reader.paused)));
+  if (reader.playing) art.querySelector('.s.active')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const play = $('#play');
+  if (play) play.textContent = reader.playing ? 'Pause' : reader.paused ? 'Weiter' : 'Abspielen';
+  const b = book(reader.bookId);
+  if (b) {
+    $('#prev').disabled = reader.pageIdx === 0;
+    $('#next').disabled = reader.pageIdx >= b.pages.length - 1;
+  }
+}
+
+function syncTtsUi() {
+  const r = $('#rate'), p = $('#pitch');
+  if (!r) return;
+  r.value = prefs.rate;
+  p.value = prefs.pitch;
+  $('#rateVal').textContent = fmt(prefs.rate);
+  $('#pitchVal').textContent = fmt(prefs.pitch);
+  view.querySelectorAll('[data-rate]').forEach(c =>
+    c.classList.toggle('on', Math.abs(+c.dataset.rate - prefs.rate) < 0.01));
+}
+function setRate(v) {
+  prefs.rate = v;
+  savePrefs();
+  syncTtsUi();
+  if (reader.playing) speakFrom(reader.index);
+}
+function setPitch(v) {
+  prefs.pitch = v;
+  savePrefs();
+  syncTtsUi();
+  if (reader.playing) speakFrom(reader.index);
+}
+function probe() {
+  if (!synth) return;
+  if (reader.playing) pauseReading();
+  const v = currentVoice();
+  const u = new SpeechSynthesisUtterance('Hallo, so klingt diese Stimme beim Vorlesen.');
+  u.lang = v?.lang || 'de-DE';
+  if (v) u.voice = v;
+  u.rate = prefs.rate;
+  u.pitch = prefs.pitch;
+  synth.cancel();
+  synth.speak(u);
+}
+
+function renderRead(id, pageNo) {
+  const b = book(id);
+  if (!b || !b.pages.length) return go(b ? `#/book/${id}` : '#/');
+  setHeader(b.title, { back: `#/book/${id}` });
+  reader.bookId = id;
+  reader.pageIdx = clamp(pageNo - 1, 0, b.pages.length - 1);
+  reader.index = 0;
+  reader.playing = false;
+  reader.paused = false;
+  teardown = stopSpeech;
+
+  view.innerHTML = `
+    <div class="reader">
+      <div class="reader-top">
+        <span class="pos" id="pos"></span>
+        <details class="tts">
+          <summary>Stimme &amp; Tempo</summary>
+          <div class="tts-body">
+            <div class="voice-row">
+              <select id="voice" aria-label="Stimme"></select>
+              <button class="ghost" id="probe">Probe</button>
+            </div>
+            <p class="vstatus" id="vstatus"></p>
+            <div class="row">
+              ${[[0.75, '0,75×'], [1, '1×'], [1.25, '1,25×'], [1.5, '1,5×'], [2, '2×']]
+                .map(([v, l]) => `<button class="chip" data-rate="${v}">${l}</button>`).join('')}
+            </div>
+            <label class="field">Tempo <span id="rateVal"></span>
+              <input type="range" id="rate" min="0.5" max="2" step="0.05"></label>
+            <label class="field">Tonhöhe <span id="pitchVal"></span>
+              <input type="range" id="pitch" min="0.5" max="1.5" step="0.05"></label>
+            <label class="check"><input type="checkbox" id="auto"> Automatisch weiterlesen</label>
+          </div>
+        </details>
+      </div>
+      <article class="text" id="text"></article>
+      <nav class="transport">
+        <button class="ghost" id="prev" aria-label="vorherige Seite">⏮</button>
+        <button class="primary" id="play">Abspielen</button>
+        <button class="ghost" id="stop">Stopp</button>
+        <button class="ghost" id="next" aria-label="nächste Seite">⏭</button>
+      </nav>
+    </div>`;
+
+  $('#auto').checked = prefs.auto;
+  $('#auto').onchange = e => { prefs.auto = e.target.checked; savePrefs(); };
+  $('#rate').oninput = e => $('#rateVal').textContent = fmt(+e.target.value);
+  $('#rate').onchange = e => setRate(+e.target.value);
+  $('#pitch').oninput = e => $('#pitchVal').textContent = fmt(+e.target.value);
+  $('#pitch').onchange = e => setPitch(+e.target.value);
+  view.querySelectorAll('[data-rate]').forEach(c => c.onclick = () => setRate(+c.dataset.rate));
+  $('#voice').onchange = e => {
+    prefs.voice = e.target.value;
+    savePrefs();
+    setVStatus();
+    if (reader.playing) speakFrom(reader.index);
+  };
+  $('#probe').onclick = probe;
+  $('#play').onclick = togglePlay;
+  $('#stop').onclick = stopReading;
+  $('#prev').onclick = () => goPage(reader.pageIdx - 1, reader.playing);
+  $('#next').onclick = () => goPage(reader.pageIdx + 1, reader.playing);
+  $('#text').onclick = e => {
+    const s = e.target.closest('.s');
+    if (s) speakFrom(+s.dataset.i);
+  };
+
+  syncTtsUi();
+  fillVoices();
+  renderText();
+}
+
+/* ============ Start ============ */
+(async function init() {
+  try {
+    lib = (await dbReq('readonly', s => s.get('library'))) ?? { books: [] };
+  } catch {
+    toast('Speicher nicht verfügbar. Daten gehen beim Schließen verloren.');
+  }
+  lib.books ??= [];
+  navigator.storage?.persist?.();
+  if (!location.hash) history.replaceState(null, '', '#/');
+  window.addEventListener('hashchange', render);
+  render();
+})();
+</script>
+</body>
+</html>
